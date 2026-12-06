@@ -72,6 +72,7 @@ export type BandPlacement =
   | 'none'
   | 'thigh_loop'
   | 'under_feet'
+  | 'single_foot_stretch'
   | 'high_anchor'
   | 'front_anchor'
   | 'behind_back'

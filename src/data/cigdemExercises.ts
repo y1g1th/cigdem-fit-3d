@@ -1079,7 +1079,7 @@ export const CIGDEM_EXERCISES: CigdemExercise[] = [
   },
   {
     id: 'hg_band25_clamshell_abduction',
-    nameTr: '25 Bant ile Yan Kalça Açışı (Banded Clamshell / Kickback)',
+    nameTr: '25 Bant ile Ayakta Çapraz Kalça İtişi (Standing Glute Kickback)',
     subtitleTr: '25 Direnç Bandı · Üst & Yan Kalça Dolgunluğu',
     pillar: 'hinge_glute',
     pillarLabelTr: 'Arka Zincir & Kalça',
@@ -1116,7 +1116,7 @@ export const CIGDEM_EXERCISES: CigdemExercise[] = [
     },
     muscleActivation: [
       { groupId: 'glutes', role: 'primary', emgPercent: 95, benefitTr: 'Gluteus Medius ve Minimus liflerini doğrudan izole eder.' },
-      { groupId: 'abs_core', role: 'stabilizer', emgPercent: 62, benefitTr: 'Yan yatışta gövdeyi sabitler.' },
+      { groupId: 'abs_core', role: 'stabilizer', emgPercent: 62, benefitTr: 'Tek ayak dengede gövdeyi sabitler.' },
       { groupId: 'obliques', role: 'stabilizer', emgPercent: 60, benefitTr: 'Belin yere çökmesini önler.' },
       { groupId: 'hip_flexors', role: 'synergist', emgPercent: 52, benefitTr: 'Kalça dış rotasyonunu destekler.' },
     ],
@@ -1263,8 +1263,8 @@ export const CIGDEM_EXERCISES: CigdemExercise[] = [
       { groupId: 'rotator_cuff_serratus', role: 'stabilizer', emgPercent: 58, benefitTr: 'Omuzları el bilekleri üzerinde sabitler.' },
     ],
     motionConfig: {
-      archetype: 'standing_glute_iso',
-      variant: 'band_pull_through',
+      archetype: 'core_and_stretch_mat',
+      variant: 'donkey_kick',
       dumbbellKg: 0,
       dumbbellCount: 0,
       bandLevel: 25,
@@ -1272,16 +1272,16 @@ export const CIGDEM_EXERCISES: CigdemExercise[] = [
       cycleSeconds: 2.8,
     },
     phases: [
-      { name: 'Mat Denge Kurulumu', cue: '25 bant diz üstünde, ayaklar omuz genişliğinde hafif eğik.', breathing: 'Nefes al', startT: 0, endT: 0.2 },
-      { name: 'Kalçadan Geri İtiş', cue: 'Bant gerginliğine karşı kalçayı güçlüce sıkıp öne/yukarı kilitle.', breathing: 'Nefes ver', startT: 0.2, endT: 0.55 },
-      { name: 'Zirve Kasılma', cue: 'Kalça tepede 1.5 sn sıkılı kalsın.', breathing: 'Sıkı tut', startT: 0.55, endT: 0.72 },
-      { name: 'Yavaş Geri Dönüş', cue: 'Bantı kontrol ederek başlangıca dön.', breathing: 'Nefes al', startT: 0.72, endT: 1 },
+      { name: 'Mat Dört Ayak Kurulumu', cue: 'Eller omuz altında, dizler kalça altında; 25 bant diz üstünde.', breathing: 'Nefes al', startT: 0, endT: 0.2 },
+      { name: 'Topuğu Tavana İtiş', cue: 'Beli bükmeden sağ/sol topuğu bant gerginliğine karşı yukarı it.', breathing: 'Nefes ver', startT: 0.2, endT: 0.55 },
+      { name: 'Zirve Kasılma', cue: 'Üst noktada kalçayı 1.5 sn sık, pelvis yere paralel kalsın.', breathing: 'Sıkı tut', startT: 0.55, endT: 0.72 },
+      { name: 'Kontrollü İniş', cue: 'Dizi mata dokundurmadan başlangıca geri getir.', breathing: 'Nefes al', startT: 0.72, endT: 1 },
     ],
     stepsTr: [
-      '25 bandı dizlerinin üzerine (veya ayak bileklerine) tak.',
-      'Karnını sık, belini çukurlaştırmadan kalçanı sıkarak banda karşı it.',
-      'Her tekrarda kalçanın üst-arka kısmında 1.5 saniye bekle.',
-      '20 saniye sağ, 20 saniye sol tarafı eşit çalıştır.',
+      'Matta dört ayak pozisyonuna geç: avuçlar omuzlarının tam altında, dizler kalça hizasında.',
+      '25 bandı dizlerinin hemen üzerine yerleştir; karnını sıkarak belini sabit tut.',
+      'Dizi 90° bükülü koruyarak topuğunu tavana doğru banda karşı it.',
+      'Pelvisi yana devirmeden 20 saniye bir bacak, 20 saniye diğer bacak uygula.',
     ],
     mistakesTr: [
       { mistake: 'Belden yaylanmak', fix: 'Göğüs kafesini aşağı kapalı tut ve hareketi kalça ekleminden yap.' },
@@ -1915,7 +1915,7 @@ export const CIGDEM_EXERCISES: CigdemExercise[] = [
       dumbbellKg: 0,
       dumbbellCount: 0,
       bandLevel: 15,
-      bandPlacement: 'hands_pullapart',
+      bandPlacement: 'front_anchor',
       cycleSeconds: 3.0,
     },
     phases: [
@@ -2416,7 +2416,7 @@ export const CIGDEM_EXERCISES: CigdemExercise[] = [
       dumbbellKg: 0,
       dumbbellCount: 0,
       bandLevel: 5,
-      bandPlacement: 'under_feet',
+      bandPlacement: 'single_foot_stretch',
       cycleSeconds: 5.0,
     },
     phases: [
