@@ -15,7 +15,7 @@
    - Windows bilgisayarda proje kökündeki **`IPHONE_BAGLAN.bat`** dosyasına çift tıklayın.
    - Açılan sayfadaki QR kodu iPhone **Kamera** ile okutup Safari’de açın ve **Paylaş → "Ana Ekrana Ekle"** adımıyla ana ekrana tam ekran ikon olarak sabitleyin.
 2. **Kalıcı Çevrimdışı iPhone Uygulaması (HTTPS PWA)**:
-   - Proje GitHub’a yüklendiğinde [`.github/workflows/deploy-iphone-pwa.yml`](./.github/workflows/deploy-iphone-pwa.yml) otomatik olarak GitHub Pages HTTPS adresi üretir; Safari’den bir kez *"Ana Ekrana Ekle"* yapıldığında Service Worker (`sw.js`) tüm 3B kas/iskelet modellerini iPhone’a indirir ve sonraki açılışlarda internet olmadan da tam ekran çalışır.
+   - Canlı iPhone uygulaması adresi: **`https://y1g1th.github.io/cigdem-fit-3d/`** ([`.github/workflows/deploy-iphone-pwa.yml`](./.github/workflows/deploy-iphone-pwa.yml) üzerinden otomatik yayınlanır). Safari’den bir kez *"Ana Ekrana Ekle"* yapıldığında Service Worker (`sw.js`) tüm 3B kas/iskelet modellerini iPhone’a indirir ve sonraki açılışlarda internet olmadan da tam ekran çalışır.
 3. **Native iOS Uygulaması (`ios/` Xcode & `Cigdem-Fit-3D-iOS.ipa`)**:
    - Capacitor tabanlı iOS Xcode projesi **`ios/`** klasöründe hazırdır; Mac bilgisayarda doğrudan imzalanıp iPhone’a kurulabilir veya [`.github/workflows/build-ios-ipa.yml`](./.github/workflows/build-ios-ipa.yml) ile macOS runner üzerinde otomatik üretilen `Cigdem-Fit-3D-iOS.ipa` paketi **Sideloadly / AltStore** ile Windows’tan yüklenebilir.
 
