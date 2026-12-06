@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#1b112c" />
+      <stop offset="55%" stop-color="#2c1438" />
+      <stop offset="100%" stop-color="#0f0c1a" />
+    </linearGradient>
+    <linearGradient id="accent" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#fb7185" />
+      <stop offset="50%" stop-color="#f43f5e" />
+      <stop offset="100%" stop-color="#f59e0b" />
+    </linearGradient>
+  </defs>
+  <rect x="8" y="8" width="240" height="240" rx="56" fill="url(#bg)" stroke="url(#accent)" stroke-width="8" />
+  <circle cx="128" cy="128" r="82" fill="none" stroke="rgba(244,63,94,0.22)" stroke-width="3" />
+  <text x="128" y="138" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="800" font-size="80" fill="url(#accent)">ÇF</text>
+  <text x="128" y="184" text-anchor="middle" font-family="Segoe UI, Arial, sans-serif" font-weight="700" font-size="26" letter-spacing="5" fill="#fde68a">FIT 3D</text>
+</svg>
