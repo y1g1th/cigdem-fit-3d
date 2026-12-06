@@ -52,6 +52,33 @@ function encodePngRgba(width, height, rgba) {
   ]);
 }
 
+function encodePngRgb24(width, height, rgba) {
+  const raw = Buffer.alloc((width * 3 + 1) * height);
+  for (let y = 0; y < height; y++) {
+    const rowOff = y * (width * 3 + 1);
+    raw[rowOff] = 0; // filter None
+    for (let x = 0; x < width; x++) {
+      const srcIdx = (y * width + x) * 4;
+      const dstIdx = rowOff + 1 + x * 3;
+      raw[dstIdx] = rgba[srcIdx];
+      raw[dstIdx + 1] = rgba[srcIdx + 1];
+      raw[dstIdx + 2] = rgba[srcIdx + 2];
+    }
+  }
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(width, 0);
+  ihdr.writeUInt32BE(height, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // RGB (no alpha - Apple AppIcon requirement)
+  const compressed = zlib.deflateSync(raw, { level: 9 });
+  return Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('IDAT', compressed),
+    pngChunk('IEND', Buffer.alloc(0)),
+  ]);
+}
+
 // 5x7 pixel glyphs for 'C' (with cedilla dot) and 'F'
 const GLYPH_C = [
   '01110',
@@ -72,7 +99,7 @@ const GLYPH_F = [
   '00000',
 ];
 
-function renderIconRgba(size, roundOnly = false) {
+function renderIconRgba(size, roundOnly = false, opaqueSquare = false) {
   const buf = Buffer.alloc(size * size * 4);
   const half = size * 0.5;
   const cornerR = roundOnly ? half : size * 0.22;
@@ -90,12 +117,12 @@ function renderIconRgba(size, roundOnly = false) {
       const qy = Math.max(Math.abs(ny) - inner, 0);
       const dist = Math.hypot(qx, qy) - cornerR;
 
-      if (dist > 0.75) {
+      if (!opaqueSquare && dist > 0.75) {
         buf[idx + 3] = 0;
         continue;
       }
 
-      const aa = Math.max(0, Math.min(1, 0.75 - dist));
+      const aa = opaqueSquare ? 1 : Math.max(0, Math.min(1, 0.75 - dist));
       const u = x / size;
       const v = y / size;
 
@@ -104,8 +131,12 @@ function renderIconRgba(size, roundOnly = false) {
       let g = 13 + v * 12;
       let b = 38 + (1 - u) * 26;
 
-      // Border glow ring
-      if (dist > -size * 0.045) {
+      // Border glow ring (or subtle inner square border for opaque iOS/PWA icons)
+      const ringBand = opaqueSquare
+        ? Math.max(Math.abs(nx), Math.abs(ny)) > half - size * 0.075 &&
+          Math.max(Math.abs(nx), Math.abs(ny)) < half - size * 0.035
+        : dist > -size * 0.045;
+      if (ringBand) {
         const t = (u + v) * 0.5;
         r = 244 * (1 - t) + 245 * t;
         g = 63 * (1 - t) + 158 * t;
@@ -198,4 +229,21 @@ if (fs.existsSync(resDir)) {
     fs.writeFileSync(path.join(targetDir, 'ic_launcher_foreground.png'), encodePngRgba(m.size, m.size, renderIconRgba(m.size, false)));
   }
   console.log('[icons] Updated Android mipmap icons in android/app/src/main/res');
+}
+
+// 3. Write opaque PWA & Apple Touch Icons into public/
+const publicDir = path.join(ROOT, 'public');
+const publicIconsDir = path.join(publicDir, 'icons');
+fs.mkdirSync(publicIconsDir, { recursive: true });
+fs.writeFileSync(path.join(publicDir, 'apple-touch-icon.png'), encodePngRgba(180, 180, renderIconRgba(180, false, true)));
+fs.writeFileSync(path.join(publicIconsDir, 'icon-192.png'), encodePngRgba(192, 192, renderIconRgba(192, false, true)));
+fs.writeFileSync(path.join(publicIconsDir, 'icon-512.png'), encodePngRgba(512, 512, renderIconRgba(512, false, true)));
+fs.writeFileSync(path.join(publicIconsDir, 'icon-maskable-512.png'), encodePngRgba(512, 512, renderIconRgba(512, false, true)));
+console.log('[icons] Wrote public/apple-touch-icon.png & public/icons/ PWA PNGs');
+
+// 4. Write 24-bit RGB 1024x1024 Xcode AppIcon when ios/ project exists
+const iosIconDir = path.join(ROOT, 'ios/App/App/Assets.xcassets/AppIcon.appiconset');
+if (fs.existsSync(iosIconDir)) {
+  fs.writeFileSync(path.join(iosIconDir, 'AppIcon-512@2x.png'), encodePngRgb24(1024, 1024, renderIconRgba(1024, false, true)));
+  console.log('[icons] Updated iOS 1024x1024 RGB AppIcon-512@2x.png');
 }

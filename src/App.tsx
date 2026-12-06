@@ -22,9 +22,10 @@ import { DailyWorkoutSidebar } from './components/DailyWorkoutSidebar';
 import { AnatomyViewportHUD } from './components/AnatomyViewportHUD';
 import { FemaleMotionStage } from './components/FemaleMotionStage';
 import { ExerciseDetailPanel } from './components/ExerciseDetailPanel';
-import { GuidedWorkoutModal } from './components/GuidedWorkoutModal';
+import { GuidedWorkoutModal, unlockStudioAudio } from './components/GuidedWorkoutModal';
 import { EquipmentInventoryModal } from './components/EquipmentInventoryModal';
 import { ExpertCouncilModal } from './components/ExpertCouncilModal';
+import { IphoneInstallModal } from './components/IphoneInstallModal';
 
 const STORAGE_KEY = 'cigdem_fit_3d_history_v1';
 
@@ -102,6 +103,7 @@ export const App: React.FC = () => {
   const [guidedOpen, setGuidedOpen] = useState(false);
   const [equipmentModalOpen, setEquipmentModalOpen] = useState(false);
   const [councilModalOpen, setCouncilModalOpen] = useState(false);
+  const [iphoneModalOpen, setIphoneModalOpen] = useState(false);
 
   // Save history
   useEffect(() => {
@@ -250,7 +252,11 @@ export const App: React.FC = () => {
         todayCompleted={todayCompleted}
         onOpenEquipment={() => setEquipmentModalOpen(true)}
         onOpenCouncil={() => setCouncilModalOpen(true)}
-        onStartGuided={() => setGuidedOpen(true)}
+        onOpenIphoneGuide={() => setIphoneModalOpen(true)}
+        onStartGuided={() => {
+          unlockStudioAudio();
+          setGuidedOpen(true);
+        }}
       />
 
       {/* Main Content Area: Desktop 3-column Studio / Mobile Tabbed Views */}
@@ -332,7 +338,7 @@ export const App: React.FC = () => {
 
       {/* Mobile Bottom Navigation Bar */}
       {!isDesktop && (
-        <nav className="safe-pb shrink-0 w-full max-w-full border-t border-white/10 bg-[#140f24]/95 backdrop-blur-xl px-1.5 py-1.5 grid grid-cols-4 gap-1 z-20">
+        <nav className="safe-pb safe-px shrink-0 w-full max-w-full border-t border-white/10 bg-[#140f24]/95 backdrop-blur-xl py-1.5 grid grid-cols-4 gap-1 z-20">
           <button
             type="button"
             onClick={() => setMobileTab('program')}
@@ -374,7 +380,10 @@ export const App: React.FC = () => {
 
           <button
             type="button"
-            onClick={() => setGuidedOpen(true)}
+            onClick={() => {
+              unlockStudioAudio();
+              setGuidedOpen(true);
+            }}
             className="flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold gap-0.5 bg-gradient-to-r from-rose-500 to-amber-500 text-white"
           >
             <Play className="w-4 h-4 fill-current" />
@@ -397,6 +406,10 @@ export const App: React.FC = () => {
       <ExpertCouncilModal
         open={councilModalOpen}
         onClose={() => setCouncilModalOpen(false)}
+      />
+      <IphoneInstallModal
+        open={iphoneModalOpen}
+        onClose={() => setIphoneModalOpen(false)}
       />
     </div>
   );

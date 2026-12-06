@@ -102,11 +102,48 @@ function buildWorkoutTimeline(plan: DailyWorkoutPlan): TimelineSegment[] {
   return segs;
 }
 
+let sharedAudioCtx: AudioContext | null = null;
+
+function getOrCreateAudioCtx(): AudioContext | null {
+  try {
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+    if (!sharedAudioCtx || sharedAudioCtx.state === 'closed') {
+      sharedAudioCtx = new AudioCtx();
+    }
+    return sharedAudioCtx;
+  } catch {
+    return null;
+  }
+}
+
+/** Unlocks WebAudio on iOS Safari / WKWebView inside a direct user tap handler. */
+export function unlockStudioAudio(): void {
+  try {
+    const ctx = getOrCreateAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
+    const buf = ctx.createBuffer(1, 1, 22050);
+    const src = ctx.createBufferSource();
+    src.buffer = buf;
+    src.connect(ctx.destination);
+    src.start(0);
+  } catch {
+    // ignore iOS WebAudio restrictions
+  }
+}
+
 function playStudioTone(freq: number, duration = 0.14, gainLevel = 0.08): void {
   try {
-    const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
-    if (!AudioCtx) return;
-    const ctx = new AudioCtx();
+    const ctx = getOrCreateAudioCtx();
+    if (!ctx) return;
+    if (ctx.state === 'suspended') {
+      void ctx.resume();
+    }
     const osc = ctx.createOscillator();
     const gain = ctx.createGain();
     osc.type = 'sine';
@@ -117,7 +154,6 @@ function playStudioTone(freq: number, duration = 0.14, gainLevel = 0.08): void {
     gain.connect(ctx.destination);
     osc.start();
     osc.stop(ctx.currentTime + duration);
-    setTimeout(() => void ctx.close(), 350);
   } catch {
     // ignore audio restrictions
   }
@@ -147,6 +183,50 @@ export const GuidedWorkoutModal: React.FC<GuidedWorkoutModalProps> = ({
       setFinished(false);
     }
   }, [open, timeline]);
+
+  // Keep iPhone/mobile screen awake during active 30-min guided workout
+  useEffect(() => {
+    if (!open || !running || finished) return;
+    type WakeLockSentinelLike = { release: () => Promise<void> };
+    type WakeLockNav = Navigator & {
+      wakeLock?: { request: (type: 'screen') => Promise<WakeLockSentinelLike> };
+    };
+    const nav = navigator as WakeLockNav;
+    if (!nav.wakeLock?.request) return;
+
+    let cancelled = false;
+    let sentinel: WakeLockSentinelLike | null = null;
+
+    const acquire = async () => {
+      try {
+        const next = await nav.wakeLock!.request('screen');
+        if (cancelled) {
+          void next.release().catch(() => {});
+          return;
+        }
+        sentinel = next;
+      } catch {
+        // graceful fallback if Wake Lock denied/unsupported
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && !cancelled) {
+        void acquire();
+      }
+    };
+
+    void acquire();
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      cancelled = true;
+      document.removeEventListener('visibilitychange', onVisibility);
+      if (sentinel) {
+        void sentinel.release().catch(() => {});
+        sentinel = null;
+      }
+    };
+  }, [open, running, finished]);
 
   useEffect(() => {
     if (!open || !running || finished) return;
@@ -235,7 +315,7 @@ export const GuidedWorkoutModal: React.FC<GuidedWorkoutModalProps> = ({
       </div>
 
       {finished ? (
-        <div className="flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4">
+        <div className="safe-pb flex-1 flex flex-col items-center justify-center p-6 text-center space-y-4">
           <div className="w-16 h-16 rounded-2xl bg-gradient-to-br from-teal-400 to-emerald-500 flex items-center justify-center shadow-xl shadow-teal-500/30">
             <CheckCircle2 className="w-9 h-9 text-slate-950" />
           </div>
@@ -252,7 +332,7 @@ export const GuidedWorkoutModal: React.FC<GuidedWorkoutModalProps> = ({
           </button>
         </div>
       ) : (
-        <div className="flex-1 overflow-y-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center max-w-6xl mx-auto w-full">
+        <div className="safe-pb flex-1 overflow-y-auto p-4 grid grid-cols-1 lg:grid-cols-12 gap-4 items-center max-w-6xl mx-auto w-full">
           {/* Left: Timer & Controls */}
           <div className="lg:col-span-5 flex flex-col items-center text-center space-y-4">
             <span
@@ -284,6 +364,7 @@ export const GuidedWorkoutModal: React.FC<GuidedWorkoutModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  unlockStudioAudio();
                   if (!running && !muted) playStudioTone(660, 0.14, 0.08);
                   setRunning((r) => !r);
                 }}
@@ -296,6 +377,7 @@ export const GuidedWorkoutModal: React.FC<GuidedWorkoutModalProps> = ({
               <button
                 type="button"
                 onClick={() => {
+                  unlockStudioAudio();
                   const nextIdx = segIdx + 1;
                   if (nextIdx >= timeline.length) {
                     setFinished(true);

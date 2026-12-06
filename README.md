@@ -10,7 +10,16 @@
 - Proje kökündeki **`Cigdem-Fit-3D.apk`** dosyasını telefonunuza aktarıp (USB / Google Drive / WhatsApp / Dosya Yöneticisi) dokunarak kurun.
 - Tüm 3B modeller (`human_female.glb`, `muscles_female.glb`, `skeleton_female.glb`) APK içine gömülüdür; **internet bağlantısı olmadan %100 çevrimdışı** çalışır.
 
-## 3. Ev Ekipman Envanteri (Sıfır Hayali Ekipman)
+## 3. iPhone (iOS) Kurulumu & Kullanımı
+1. **Ev Wi-Fi Üzerinden Anında Açma (`IPHONE_BAGLAN.bat`)**:
+   - Windows bilgisayarda proje kökündeki **`IPHONE_BAGLAN.bat`** dosyasına çift tıklayın.
+   - Açılan sayfadaki QR kodu iPhone **Kamera** ile okutup Safari’de açın ve **Paylaş → "Ana Ekrana Ekle"** adımıyla ana ekrana tam ekran ikon olarak sabitleyin.
+2. **Kalıcı Çevrimdışı iPhone Uygulaması (HTTPS PWA)**:
+   - Proje GitHub’a yüklendiğinde [`.github/workflows/deploy-iphone-pwa.yml`](./.github/workflows/deploy-iphone-pwa.yml) otomatik olarak GitHub Pages HTTPS adresi üretir; Safari’den bir kez *"Ana Ekrana Ekle"* yapıldığında Service Worker (`sw.js`) tüm 3B kas/iskelet modellerini iPhone’a indirir ve sonraki açılışlarda internet olmadan da tam ekran çalışır.
+3. **Native iOS Uygulaması (`ios/` Xcode & `Cigdem-Fit-3D-iOS.ipa`)**:
+   - Capacitor tabanlı iOS Xcode projesi **`ios/`** klasöründe hazırdır; Mac bilgisayarda doğrudan imzalanıp iPhone’a kurulabilir veya [`.github/workflows/build-ios-ipa.yml`](./.github/workflows/build-ios-ipa.yml) ile macOS runner üzerinde otomatik üretilen `Cigdem-Fit-3D-iOS.ipa` paketi **Sideloadly / AltStore** ile Windows’tan yüklenebilir.
+
+## 4. Ev Ekipman Envanteri (Sıfır Hayali Ekipman)
 - **1 kg Dambıl × 1 Adet** *(yalnızca 1 adet — ısınma, omuz rotator manşeti, Halo, Dead Bug ve tek kol dönüşümlü hareketler)*
 - **2 kg Dambıl × 2 Adet** *(omuz yana açış, Arnold Press, arka omuz, kol ve hamle kombinasyonları)*
 - **4 kg Dambıl × 2 Adet** *(Goblet/Front Squat, RDL, Bent-Over Row, köprüde göğüs pres, tek kol valiz yürüyüşü)*

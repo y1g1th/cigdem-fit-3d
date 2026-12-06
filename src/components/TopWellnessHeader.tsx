@@ -1,5 +1,5 @@
 import React from 'react';
-import { Award, Backpack, Flame, Play, Sparkles } from 'lucide-react';
+import { Award, Backpack, Flame, Play, Smartphone, Sparkles } from 'lucide-react';
 import { EnergyMode } from '../types/fitness';
 
 interface TopWellnessHeaderProps {
@@ -11,6 +11,7 @@ interface TopWellnessHeaderProps {
   todayCompleted: boolean;
   onOpenEquipment: () => void;
   onOpenCouncil: () => void;
+  onOpenIphoneGuide: () => void;
   onStartGuided: () => void;
 }
 
@@ -46,10 +47,11 @@ export const TopWellnessHeader: React.FC<TopWellnessHeaderProps> = ({
   todayCompleted,
   onOpenEquipment,
   onOpenCouncil,
+  onOpenIphoneGuide,
   onStartGuided,
 }) => {
   return (
-    <header className="safe-pt shrink-0 w-full max-w-full overflow-x-hidden border-b border-white/10 bg-[#120e21]/95 backdrop-blur-xl px-2.5 sm:px-4 py-2 flex flex-wrap items-center justify-between gap-2 z-20">
+    <header className="safe-pt safe-px shrink-0 w-full max-w-full overflow-x-hidden border-b border-white/10 bg-[#120e21]/95 backdrop-blur-xl py-2 flex flex-wrap items-center justify-between gap-2 z-20">
       {/* Brand & Personal Greeting */}
       <div className="flex items-center gap-2 min-w-0 flex-1 sm:flex-initial">
         <div className="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-gradient-to-br from-rose-500 via-pink-500 to-amber-400 p-[1.5px] shrink-0 shadow-lg shadow-rose-500/25">
@@ -102,6 +104,16 @@ export const TopWellnessHeader: React.FC<TopWellnessHeaderProps> = ({
         >
           <Award className="w-3.5 h-3.5 text-purple-300" />
           <span className="hidden xl:inline">Uzman Heyeti</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenIphoneGuide}
+          className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-xl bg-white/5 hover:bg-rose-500/20 border border-white/10 hover:border-rose-400/35 text-xs font-medium text-slate-200 transition"
+          title="iPhone Kurulumu"
+        >
+          <Smartphone className="w-3.5 h-3.5 text-rose-300" />
+          <span className="hidden xl:inline">iPhone</span>
         </button>
 
         <button
