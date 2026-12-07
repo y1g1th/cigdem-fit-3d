@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { CalendarDays, Dumbbell, Eye, Play } from 'lucide-react';
+import { CalendarDays, Dumbbell, Play } from 'lucide-react';
 import {
   AnatomyStructureRecord,
   CameraPresetId,
@@ -56,7 +56,8 @@ function loadHistory(): HistoryState {
   };
 }
 
-type MobileTab = 'program' | 'coach' | 'anatomy';
+type MobileTab = 'program' | 'exercise';
+type StageTab = 'coach' | 'anatomy';
 
 export const App: React.FC = () => {
   const initialHistory = useRef(loadHistory());
@@ -85,6 +86,8 @@ export const App: React.FC = () => {
   );
 
   const [mobileTab, setMobileTab] = useState<MobileTab>('program');
+  const [stageTab, setStageTab] = useState<StageTab>('coach');
+  const [studioSplitMode, setStudioSplitMode] = useState(false);
   const [isDesktop, setIsDesktop] = useState<boolean>(() => window.innerWidth >= 1024);
 
   // 3D Anatomy scene state
@@ -99,7 +102,7 @@ export const App: React.FC = () => {
   const [hoverInfo, setHoverInfo] = useState<HoverInfo | null>(null);
   const [selectedMuscle, setSelectedMuscle] = useState<AnatomyStructureRecord | null>(null);
 
-  // Modals
+  // Modals (hosted in Gelişmiş menu)
   const [guidedOpen, setGuidedOpen] = useState(false);
   const [equipmentModalOpen, setEquipmentModalOpen] = useState(false);
   const [councilModalOpen, setCouncilModalOpen] = useState(false);
@@ -128,7 +131,7 @@ export const App: React.FC = () => {
     return () => window.removeEventListener('resize', onResize);
   }, []);
 
-  // Init 3D Female Anatomy Scene
+  // Init 3D Female Anatomy Scene (always mounted, never reloads GLB on tab switch)
   useEffect(() => {
     const el = anatomyViewportRef.current;
     if (!el) return;
@@ -153,11 +156,21 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // Pause background 3D render loops when hidden on mobile or inside guided workout modal
+  const showSplitStudio = isDesktop && studioSplitMode;
+  const anatomyVisible = showSplitStudio
+    ? !guidedOpen
+    : !guidedOpen && (isDesktop || mobileTab === 'exercise') && stageTab === 'anatomy';
+  const coachVisible = showSplitStudio
+    ? !guidedOpen
+    : !guidedOpen && (isDesktop || mobileTab === 'exercise') && stageTab === 'coach';
+
+  // Pause background 3D render loops when hidden
   useEffect(() => {
-    const anatomyHidden = guidedOpen || (!isDesktop && mobileTab !== 'anatomy');
-    sceneRef.current?.setPaused(anatomyHidden);
-  }, [guidedOpen, isDesktop, mobileTab]);
+    sceneRef.current?.setPaused(!anatomyVisible);
+    if (anatomyVisible) {
+      requestAnimationFrame(() => window.dispatchEvent(new Event('resize')));
+    }
+  }, [anatomyVisible]);
 
   // Regenerate plan when day / energy / variation changes
   const rebuildPlan = useCallback(
@@ -210,7 +223,7 @@ export const App: React.FC = () => {
     sceneRef.current?.setViewMode('exercise_heatmap');
     sceneRef.current?.setActiveExercise(ex, true);
     if (!isDesktop && jumpToMobileStage) {
-      setMobileTab('coach');
+      setMobileTab('exercise');
     }
   };
 
@@ -250,6 +263,8 @@ export const App: React.FC = () => {
         onChangeEnergy={handleChangeEnergy}
         streakCount={completedDates.length}
         todayCompleted={todayCompleted}
+        studioSplitMode={studioSplitMode}
+        onToggleStudioSplitMode={() => setStudioSplitMode((v) => !v)}
         onOpenEquipment={() => setEquipmentModalOpen(true)}
         onOpenCouncil={() => setCouncilModalOpen(true)}
         onOpenIphoneGuide={() => setIphoneModalOpen(true)}
@@ -259,11 +274,11 @@ export const App: React.FC = () => {
         }}
       />
 
-      {/* Main Content Area: Desktop 3-column Studio / Mobile Tabbed Views */}
+      {/* Main Content Area: Calm 2-Panel Focus Mode (or optional 3-Column Studio) */}
       <main className="flex-1 min-h-0 w-full max-w-full flex relative overflow-hidden">
-        {/* Column 1: Daily 30-min Program & Exercise Library */}
+        {/* Left Panel: Daily 30-min Program */}
         <section
-          className={`h-full min-w-0 max-w-full shrink-0 w-full lg:w-[330px] xl:w-[360px] ${
+          className={`h-full min-w-0 max-w-full shrink-0 w-full lg:w-[340px] xl:w-[370px] ${
             isDesktop || mobileTab === 'program' ? 'block' : 'hidden'
           }`}
         >
@@ -271,8 +286,6 @@ export const App: React.FC = () => {
             plan={plan}
             activeExerciseId={activeExercise.id}
             completedSlotIds={completedSlotIds}
-            energyMode={energyMode}
-            onChangeEnergy={handleChangeEnergy}
             onSelectExercise={handleSelectExercise}
             onToggleSlotDone={handleToggleSlotDone}
             onSwapSlot={handleSwapSlot}
@@ -280,102 +293,145 @@ export const App: React.FC = () => {
           />
         </section>
 
-        {/* Column 2: 3D Female Anatomy — Nereyi Çalıştırıyor? */}
+        {/* Right / Main 3D Exercise Stage Container */}
         <section
-          className={`relative flex-1 h-full min-w-0 bg-[#0c0a14] ${
-            isDesktop || mobileTab === 'anatomy' ? 'block' : 'hidden'
+          className={`flex-1 min-w-0 h-full flex flex-col overflow-hidden bg-[#0c0a14] ${
+            isDesktop || mobileTab === 'exercise' ? 'flex' : 'hidden'
           }`}
         >
-          <div ref={anatomyViewportRef} className="w-full h-full" />
-          <AnatomyViewportHUD
-            loadState={loadState}
-            loadError={loadError}
-            activeExercise={activeExercise}
-            viewMode={viewMode}
-            onChangeViewMode={(mode) => {
-              setViewMode(mode);
-              sceneRef.current?.setViewMode(mode);
-            }}
-            skinOpacity={skinOpacity}
-            onChangeSkinOpacity={(v) => {
-              setSkinOpacity(v);
-              sceneRef.current?.setSkinOpacity(v);
-            }}
-            skeletonVisible={skeletonVisible}
-            onToggleSkeleton={() => {
-              const next = !skeletonVisible;
-              setSkeletonVisible(next);
-              sceneRef.current?.setSkeletonVisible(next);
-            }}
-            autoRotate={autoRotate}
-            onToggleAutoRotate={() => {
-              const next = !autoRotate;
-              setAutoRotate(next);
-              sceneRef.current?.setAutoRotate(next);
-            }}
-            onCameraPreset={(p: CameraPresetId) => sceneRef.current?.setCameraPreset(p)}
-            hoverInfo={hoverInfo}
-            selectedMuscle={selectedMuscle}
-            onClearSelectedMuscle={() => setSelectedMuscle(null)}
-          />
-        </section>
+          {/* Focus Mode 2-Pill View Switcher: 3B Nasıl Yapılır | Çalışan Kaslar */}
+          {!showSplitStudio && (
+            <div className="shrink-0 px-3 py-2 border-b border-white/10 bg-[#120e21]/90 flex items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 bg-black/40 border border-white/10 rounded-xl p-1 flex-1 max-w-md">
+                <button
+                  type="button"
+                  onClick={() => setStageTab('coach')}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition ${
+                    stageTab === 'coach'
+                      ? 'bg-gradient-to-r from-rose-500 to-pink-500 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  3B Nasıl Yapılır
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setStageTab('anatomy')}
+                  className={`flex-1 py-1.5 px-3 rounded-lg text-xs font-bold transition ${
+                    stageTab === 'anatomy'
+                      ? 'bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow'
+                      : 'text-slate-400 hover:text-white'
+                  }`}
+                >
+                  Çalışan Kaslar (3B Anatomi)
+                </button>
+              </div>
 
-        {/* Column 3: 3D Female Motion Coach (Nasıl Yapılır?) + Exercise Details */}
-        <section
-          className={`h-full shrink-0 w-full lg:w-[390px] xl:w-[430px] border-l border-white/10 bg-[#120e20]/95 overflow-y-auto p-3 space-y-3 ${
-            isDesktop || mobileTab === 'coach' ? 'block' : 'hidden'
-          }`}
-        >
-          <FemaleMotionStage
-            exercise={activeExercise}
-            prescription={activePrescription}
-            paused={guidedOpen || (!isDesktop && mobileTab !== 'coach')}
-            onPhaseChange={(t) => sceneRef.current?.setRepPhase(t)}
-          />
-          <ExerciseDetailPanel exercise={activeExercise} energyMode={energyMode} />
+              <span className="hidden xl:inline-block text-[11px] font-semibold text-rose-200/80 truncate max-w-xs">
+                {activeExercise.nameTr}
+              </span>
+            </div>
+          )}
+
+          {/* Stage Body */}
+          <div className="relative flex-1 min-h-0 flex overflow-hidden">
+            {/* 3D Female Anatomy Canvas (Always mounted inside layout so GLB never reloads) */}
+            <div
+              className={
+                showSplitStudio
+                  ? 'relative flex-1 h-full min-w-0 bg-[#0c0a14]'
+                  : `absolute inset-0 bg-[#0c0a14] transition-opacity duration-150 ${
+                      stageTab === 'anatomy'
+                        ? 'opacity-100 z-10'
+                        : 'opacity-0 pointer-events-none -z-10'
+                    }`
+              }
+            >
+              <div ref={anatomyViewportRef} className="w-full h-full" />
+              <AnatomyViewportHUD
+                loadState={loadState}
+                loadError={loadError}
+                activeExercise={activeExercise}
+                viewMode={viewMode}
+                onChangeViewMode={(mode) => {
+                  setViewMode(mode);
+                  sceneRef.current?.setViewMode(mode);
+                }}
+                skinOpacity={skinOpacity}
+                onChangeSkinOpacity={(v) => {
+                  setSkinOpacity(v);
+                  sceneRef.current?.setSkinOpacity(v);
+                }}
+                skeletonVisible={skeletonVisible}
+                onToggleSkeleton={() => {
+                  const next = !skeletonVisible;
+                  setSkeletonVisible(next);
+                  sceneRef.current?.setSkeletonVisible(next);
+                }}
+                autoRotate={autoRotate}
+                onToggleAutoRotate={() => {
+                  const next = !autoRotate;
+                  setAutoRotate(next);
+                  sceneRef.current?.setAutoRotate(next);
+                }}
+                onCameraPreset={(p: CameraPresetId) => sceneRef.current?.setCameraPreset(p)}
+                hoverInfo={hoverInfo}
+                selectedMuscle={selectedMuscle}
+                onClearSelectedMuscle={() => setSelectedMuscle(null)}
+              />
+            </div>
+
+            {/* 3D Female Motion Coach + Details */}
+            {(showSplitStudio || stageTab === 'coach') && (
+              <div
+                className={
+                  showSplitStudio
+                    ? 'h-full shrink-0 w-[400px] xl:w-[440px] border-l border-white/10 bg-[#120e20]/95 overflow-y-auto p-3 space-y-3 z-20'
+                    : 'w-full h-full overflow-y-auto p-3 sm:p-4 bg-[#120e20]/95 z-20'
+                }
+              >
+                <div className={showSplitStudio ? 'space-y-3' : 'max-w-3xl mx-auto space-y-3'}>
+                  <FemaleMotionStage
+                    exercise={activeExercise}
+                    prescription={activePrescription}
+                    paused={!coachVisible}
+                    onPhaseChange={(t) => sceneRef.current?.setRepPhase(t)}
+                  />
+                  <ExerciseDetailPanel exercise={activeExercise} energyMode={energyMode} />
+                </div>
+              </div>
+            )}
+          </div>
         </section>
       </main>
 
-      {/* Mobile Bottom Navigation Bar */}
+      {/* Calm Mobile Bottom Navigation: Programım | 3B Egzersiz | 30 Dk Başlat */}
       {!isDesktop && (
-        <nav className="safe-pb safe-px shrink-0 w-full max-w-full border-t border-white/10 bg-[#140f24]/95 backdrop-blur-xl py-1.5 grid grid-cols-4 gap-1 z-20">
+        <nav className="safe-pb safe-px shrink-0 w-full max-w-full border-t border-white/10 bg-[#140f24]/95 backdrop-blur-xl py-1.5 grid grid-cols-3 gap-1.5 z-20">
           <button
             type="button"
             onClick={() => setMobileTab('program')}
-            className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-semibold gap-0.5 ${
+            className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold gap-0.5 ${
               mobileTab === 'program'
-                ? 'bg-rose-500/20 text-rose-200'
+                ? 'bg-rose-500/20 text-rose-200 border border-rose-400/30'
                 : 'text-slate-400'
             }`}
           >
             <CalendarDays className="w-4 h-4" />
-            <span>Program</span>
+            <span>Programım</span>
           </button>
 
           <button
             type="button"
-            onClick={() => setMobileTab('coach')}
-            className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-semibold gap-0.5 ${
-              mobileTab === 'coach'
-                ? 'bg-rose-500/20 text-rose-200'
+            onClick={() => setMobileTab('exercise')}
+            className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-semibold gap-0.5 ${
+              mobileTab === 'exercise'
+                ? 'bg-rose-500/20 text-rose-200 border border-rose-400/30'
                 : 'text-slate-400'
             }`}
           >
             <Dumbbell className="w-4 h-4" />
-            <span>Nasıl Yapılır</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setMobileTab('anatomy')}
-            className={`flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-semibold gap-0.5 ${
-              mobileTab === 'anatomy'
-                ? 'bg-rose-500/20 text-rose-200'
-                : 'text-slate-400'
-            }`}
-          >
-            <Eye className="w-4 h-4" />
-            <span>Nereyi Çalıştırır</span>
+            <span>3B Egzersiz</span>
           </button>
 
           <button
@@ -384,10 +440,10 @@ export const App: React.FC = () => {
               unlockStudioAudio();
               setGuidedOpen(true);
             }}
-            className="flex flex-col items-center justify-center py-1.5 rounded-xl text-[10px] font-bold gap-0.5 bg-gradient-to-r from-rose-500 to-amber-500 text-white"
+            className="flex flex-col items-center justify-center py-1.5 rounded-xl text-[11px] font-bold gap-0.5 bg-gradient-to-r from-rose-500 to-amber-500 text-white shadow-lg shadow-rose-500/25"
           >
             <Play className="w-4 h-4 fill-current" />
-            <span>30 Dk Başlat</span>
+            <span>Başlat</span>
           </button>
         </nav>
       )}

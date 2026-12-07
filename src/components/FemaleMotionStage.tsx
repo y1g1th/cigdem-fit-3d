@@ -7,6 +7,7 @@ import {
   BAND_COLORS,
   FemaleRig,
   applyFemaleExercisePose,
+  buildCollisionFreeBandPath,
   buildFemaleAthleteRig,
   createNeopreneDumbbell,
   isFloorExercise,
@@ -168,7 +169,7 @@ export const FemaleMotionStage: React.FC<FemaleMotionStageProps> = ({
     // Dynamic resistance band segment pool (reusable cylinders, zero GC)
     const bandGroup = new THREE.Group();
     scene.add(bandGroup);
-    const BAND_SEGS = 14;
+    const BAND_SEGS = 40;
     const bandMat = new THREE.MeshPhysicalMaterial({
       color: '#8b5cf6',
       emissive: '#8b5cf6',
@@ -184,6 +185,53 @@ export const FemaleMotionStage: React.FC<FemaleMotionStageProps> = ({
       bandGroup.add(m);
       bandSegMeshes.push(m);
     }
+
+    // Subtle 3D trajectory guide curve so the user sees the clean movement arc
+    const guideMat = new THREE.LineBasicMaterial({
+      color: '#fb7185',
+      transparent: true,
+      opacity: 0.30,
+    });
+    const guideGeo = new THREE.BufferGeometry();
+    const guideLine = new THREE.Line(guideGeo, guideMat);
+    scene.add(guideLine);
+
+    const pGuideA = new THREE.Vector3();
+
+    const rebuildTrajectoryGuide = () => {
+      const ex = exerciseRef.current;
+      const pres = prescriptionRef.current;
+      const dbCount = pres?.dumbbellCount ?? ex.motionConfig.dumbbellCount;
+
+      const pts: THREE.Vector3[] = [];
+      const SAMPLES = 48;
+      for (let i = 0; i <= SAMPLES; i++) {
+        const t = i / SAMPLES;
+        applyFemaleExercisePose(rig, ex, t, dbCount);
+        if (ex.motionConfig.variant === 'standing_kickback' || ex.motionConfig.variant === 'donkey_kick') {
+          rig.rAnkle.getWorldPosition(pGuideA);
+        } else {
+          rig.lHandMount.getWorldPosition(pGuideA);
+        }
+        pts.push(pGuideA.clone());
+      }
+
+      // Hide trajectory guide if total path displacement is tiny (< 6cm)
+      let minD = 0;
+      const p0 = pts[0];
+      for (let i = 1; i < pts.length; i++) {
+        minD = Math.max(minD, p0.distanceTo(pts[i]));
+      }
+      if (minD < 0.06) {
+        guideLine.visible = false;
+      } else {
+        guideLine.visible = true;
+        guideGeo.setFromPoints(pts);
+      }
+
+      // Restore current pose
+      applyFemaleExercisePose(rig, ex, phaseTRef.current, dbCount);
+    };
 
     const rebuildEquipment = () => {
       const ex = exerciseRef.current;
@@ -239,16 +287,11 @@ export const FemaleMotionStage: React.FC<FemaleMotionStageProps> = ({
           seg.mat.emissiveIntensity = 0;
         }
       }
+      rebuildTrajectoryGuide();
     };
     rebuildEquipRef.current = rebuildEquipment;
     rebuildEquipment();
 
-    const pA = new THREE.Vector3();
-    const pB = new THREE.Vector3();
-    const pMid = new THREE.Vector3();
-    const pFootL = new THREE.Vector3();
-    const pFootR = new THREE.Vector3();
-    const pBack = new THREE.Vector3();
     const upVec = new THREE.Vector3(0, 1, 0);
     const dirVec = new THREE.Vector3();
 
@@ -257,7 +300,7 @@ export const FemaleMotionStage: React.FC<FemaleMotionStageProps> = ({
       if (!m) return;
       dirVec.subVectors(b, a);
       const len = dirVec.length();
-      if (len < 0.005) {
+      if (len < 0.004) {
         m.visible = false;
         return;
       }
@@ -271,58 +314,18 @@ export const FemaleMotionStage: React.FC<FemaleMotionStageProps> = ({
       for (const m of bandSegMeshes) m.visible = false;
       if (bandLvl === 0 || ex.motionConfig.bandPlacement === 'none') return;
 
-      const placement = ex.motionConfig.bandPlacement;
       const rScale = bandLvl >= 35 ? 1.55 : bandLvl >= 25 ? 1.3 : bandLvl >= 15 ? 1.05 : 0.8;
+      const spans = buildCollisionFreeBandPath(rig, ex, bandLvl, {
+        highAnchorPos,
+        frontAnchorPos,
+      });
 
-      rig.root.updateMatrixWorld(true);
-      if (placement === 'thigh_loop') {
-        rig.lThighBandAnchor.getWorldPosition(pA);
-        rig.rThighBandAnchor.getWorldPosition(pB);
-        pMid.addVectors(pA, pB).multiplyScalar(0.5);
-        const front = pMid.clone().add(new THREE.Vector3(0, 0, 0.07));
-        const back = pMid.clone().add(new THREE.Vector3(0, 0, -0.07));
-        placeBandSeg(0, pA, front, rScale);
-        placeBandSeg(1, front, pB, rScale);
-        placeBandSeg(2, pB, back, rScale);
-        placeBandSeg(3, back, pA, rScale);
-      } else if (placement === 'ankle_loop') {
-        rig.lAnkle.getWorldPosition(pA);
-        rig.rAnkle.getWorldPosition(pB);
-        placeBandSeg(0, pA, pB, rScale);
-      } else if (placement === 'hands_pullapart') {
-        rig.lHandMount.getWorldPosition(pA);
-        rig.rHandMount.getWorldPosition(pB);
-        placeBandSeg(0, pA, pB, rScale);
-      } else if (placement === 'under_feet') {
-        rig.lHandMount.getWorldPosition(pA);
-        rig.rHandMount.getWorldPosition(pB);
-        rig.lFootSoleAnchor.getWorldPosition(pFootL);
-        rig.rFootSoleAnchor.getWorldPosition(pFootR);
-        placeBandSeg(0, pA, pFootL, rScale);
-        placeBandSeg(1, pFootL, pFootR, rScale);
-        placeBandSeg(2, pFootR, pB, rScale);
-      } else if (placement === 'single_foot_stretch') {
-        rig.lHandMount.getWorldPosition(pA);
-        rig.rHandMount.getWorldPosition(pB);
-        rig.lFootSoleAnchor.getWorldPosition(pFootL);
-        placeBandSeg(0, pA, pFootL, rScale);
-        placeBandSeg(1, pFootL, pB, rScale);
-      } else if (placement === 'high_anchor') {
-        rig.lHandMount.getWorldPosition(pA);
-        rig.rHandMount.getWorldPosition(pB);
-        placeBandSeg(0, pA, highAnchorPos, rScale);
-        placeBandSeg(1, pB, highAnchorPos, rScale);
-      } else if (placement === 'front_anchor') {
-        rig.lHandMount.getWorldPosition(pA);
-        rig.rHandMount.getWorldPosition(pB);
-        placeBandSeg(0, pA, frontAnchorPos, rScale);
-        placeBandSeg(1, pB, frontAnchorPos, rScale);
-      } else if (placement === 'behind_back') {
-        rig.lHandMount.getWorldPosition(pA);
-        rig.rHandMount.getWorldPosition(pB);
-        rig.backBandAnchor.getWorldPosition(pBack);
-        placeBandSeg(0, pA, pBack, rScale);
-        placeBandSeg(1, pBack, pB, rScale);
+      let segCursor = 0;
+      for (const poly of spans) {
+        for (let i = 0; i < poly.length - 1; i++) {
+          if (segCursor >= BAND_SEGS) break;
+          placeBandSeg(segCursor++, poly[i], poly[i + 1], rScale);
+        }
       }
     };
 

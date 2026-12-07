@@ -601,6 +601,375 @@ function solveBothArms(
   orientHandDumbbellWorld(rig.rElbow, rig.rHandMount, rGrip, rYaw);
 }
 
+export interface BodySphereCollider {
+  name: string;
+  center: THREE.Vector3;
+  radius: number;
+}
+
+const _cTmp = new THREE.Vector3();
+const _cTmp2 = new THREE.Vector3();
+const _pbdDir = new THREE.Vector3();
+const _pbdMid = new THREE.Vector3();
+const _pbdCenter = new THREE.Vector3();
+const _pbdL = new THREE.Vector3();
+const _pbdR = new THREE.Vector3();
+const _pbdFootL = new THREE.Vector3();
+const _pbdFootR = new THREE.Vector3();
+const _pbdBack = new THREE.Vector3();
+const _pbdPref = new THREE.Vector3();
+
+/**
+ * Computes 18 world-space bounding spheres covering the female athlete rig
+ * so bands and dumbbells collide with and wrap around the body instead of clipping.
+ */
+export function computeFemaleBodyColliders(
+  rig: FemaleRig,
+  out: BodySphereCollider[] = []
+): BodySphereCollider[] {
+  rig.root.updateMatrixWorld(true);
+  let idx = 0;
+  const pushWorld = (name: string, parent: THREE.Object3D, lx: number, ly: number, lz: number, radius: number) => {
+    let entry = out[idx];
+    if (!entry) {
+      entry = { name, center: new THREE.Vector3(), radius };
+      out.push(entry);
+    } else {
+      entry.name = name;
+      entry.radius = radius;
+    }
+    entry.center.set(lx, ly, lz);
+    parent.localToWorld(entry.center);
+    idx++;
+  };
+
+  // Head, face, ponytail & neck (4)
+  pushWorld('headCrown', rig.head, 0, 0.068, -0.006, 0.108);
+  pushWorld('headFace', rig.head, 0, 0.045, 0.015, 0.096);
+  pushWorld('ponytail', rig.head, 0, 0.015, -0.105, 0.052);
+  pushWorld('neck', rig.neck, 0, 0.045, 0, 0.056);
+
+  // Chest, ribs & bust (6)
+  pushWorld('upperChest', rig.chest, 0, 0.145, 0, 0.128);
+  pushWorld('lowerChest', rig.chest, 0, 0.065, 0, 0.118);
+  pushWorld('lRib', rig.chest, 0.095, 0.115, -0.005, 0.086);
+  pushWorld('rRib', rig.chest, -0.095, 0.115, -0.005, 0.086);
+  pushWorld('lBust', rig.chest, 0.062, 0.095, 0.065, 0.066);
+  pushWorld('rBust', rig.chest, -0.062, 0.095, 0.065, 0.066);
+
+  // Waist, pelvis & glutes (4)
+  pushWorld('waist', rig.waist, 0, 0.09, 0, 0.116);
+  pushWorld('pelvis', rig.pelvis, 0, 0, 0, 0.134);
+  pushWorld('lGlute', rig.pelvis, 0.068, -0.025, -0.046, 0.084);
+  pushWorld('rGlute', rig.pelvis, -0.068, -0.025, -0.046, 0.084);
+
+  // Left & Right Thighs (mid 50% and distal 75% along hip -> knee) (4)
+  const addThighPair = (sideName: 'l' | 'r', hipObj: THREE.Object3D, kneeObj: THREE.Object3D) => {
+    hipObj.getWorldPosition(_cTmp);
+    kneeObj.getWorldPosition(_cTmp2);
+    const pushFrac = (suffix: string, f: number, radius: number) => {
+      let entry = out[idx];
+      if (!entry) {
+        entry = { name: `${sideName}Thigh${suffix}`, center: new THREE.Vector3(), radius };
+        out.push(entry);
+      } else {
+        entry.name = `${sideName}Thigh${suffix}`;
+        entry.radius = radius;
+      }
+      entry.center.lerpVectors(_cTmp, _cTmp2, f);
+      idx++;
+    };
+    pushFrac('Mid', 0.5, 0.074);
+    pushFrac('Distal', 0.75, 0.064);
+  };
+  addThighPair('l', rig.lHip, rig.lKnee);
+  addThighPair('r', rig.rHip, rig.rKnee);
+
+  out.length = idx;
+  return out;
+}
+
+/**
+ * Projects `pt` outside every collider sphere inflated by `extraRadius`.
+ * If `pt` coincides with a sphere center, pushes along `preferredDir`.
+ */
+export function pushPointOutsideColliders(
+  pt: THREE.Vector3,
+  extraRadius: number,
+  colliders: BodySphereCollider[],
+  preferredDir: THREE.Vector3
+): void {
+  for (let pass = 0; pass < 2; pass++) {
+    for (let i = 0; i < colliders.length; i++) {
+      const c = colliders[i];
+      const minR = c.radius + extraRadius;
+      _pbdDir.subVectors(pt, c.center);
+      const distSq = _pbdDir.lengthSq();
+      if (distSq < minR * minR) {
+        if (distSq < 1e-8) {
+          _pbdDir.copy(preferredDir);
+          if (_pbdDir.lengthSq() < 1e-6) _pbdDir.set(0, 1, 0);
+        }
+        _pbdDir.normalize();
+        pt.copy(c.center).addScaledVector(_pbdDir, minR);
+      }
+    }
+  }
+}
+
+function solvePolylinePBD(
+  pts: THREE.Vector3[],
+  colliders: BodySphereCollider[],
+  extraRadius: number,
+  closedLoop: boolean,
+  preferredDirFn: (pt: THREE.Vector3, i: number, total: number, out: THREE.Vector3) => void
+): THREE.Vector3[] {
+  const n = pts.length;
+  const orig = pts.map((p) => p.clone());
+  const next = pts.map((p) => p.clone());
+
+  for (let iter = 0; iter < 8; iter++) {
+    // 1. Elastic Laplacian smoothing while pinning endpoints (or preserving loop tension)
+    for (let i = 0; i < n; i++) {
+      if (!closedLoop && (i === 0 || i === n - 1)) {
+        next[i].copy(orig[i]);
+        continue;
+      }
+      const prevIdx = i === 0 ? n - 2 : i - 1;
+      const nextIdx = i === n - 1 ? 1 : i + 1;
+      next[i]
+        .copy(pts[prevIdx])
+        .add(pts[nextIdx])
+        .multiplyScalar(0.32)
+        .addScaledVector(pts[i], 0.36);
+    }
+    for (let i = 0; i < n; i++) {
+      pts[i].copy(next[i]);
+    }
+    if (closedLoop && n > 1) {
+      pts[n - 1].copy(pts[0]);
+    }
+
+    // 2. Project vertices outside body colliders
+    for (let i = 0; i < n; i++) {
+      if (!closedLoop && (i === 0 || i === n - 1)) continue;
+      preferredDirFn(pts[i], i, n, _pbdPref);
+      pushPointOutsideColliders(pts[i], extraRadius, colliders, _pbdPref);
+    }
+    if (closedLoop && n > 1) {
+      pts[n - 1].copy(pts[0]);
+    }
+
+    // 3. Project segment midpoints outside body colliders and transfer half-correction to endpoints
+    for (let i = 0; i < n - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      _pbdMid.addVectors(a, b).multiplyScalar(0.5);
+      preferredDirFn(_pbdMid, i, n, _pbdPref);
+      for (let cIdx = 0; cIdx < colliders.length; cIdx++) {
+        const col = colliders[cIdx];
+        const minR = col.radius + extraRadius;
+        _pbdDir.subVectors(_pbdMid, col.center);
+        const dSq = _pbdDir.lengthSq();
+        if (dSq < minR * minR) {
+          if (dSq < 1e-8) {
+            _pbdDir.copy(_pbdPref);
+            if (_pbdDir.lengthSq() < 1e-6) _pbdDir.set(0, 1, 0);
+          }
+          const d = Math.sqrt(Math.max(1e-8, dSq));
+          const push = (minR - d) * 0.65;
+          _pbdDir.divideScalar(d);
+          if (closedLoop || i > 0) a.addScaledVector(_pbdDir, push);
+          if (closedLoop || i + 1 < n - 1) b.addScaledVector(_pbdDir, push);
+          _pbdMid.addVectors(a, b).multiplyScalar(0.5);
+        }
+      }
+    }
+    if (closedLoop && n > 1) {
+      pts[n - 1].copy(pts[0]);
+    }
+  }
+
+  return pts;
+}
+
+const _bandCollidersScratch: BodySphereCollider[] = [];
+
+/**
+ * Generates collision-free soft-body polylines for the active resistance band
+ * using Position-Based Dynamics + 18 female body sphere colliders.
+ */
+export function buildCollisionFreeBandPath(
+  rig: FemaleRig,
+  ex: CigdemExercise,
+  bandLvl: number,
+  anchors: { highAnchorPos: THREE.Vector3; frontAnchorPos: THREE.Vector3 }
+): THREE.Vector3[][] {
+  const placement = ex.motionConfig.bandPlacement;
+  if (bandLvl === 0 || placement === 'none') return [];
+
+  const colliders = computeFemaleBodyColliders(rig, _bandCollidersScratch);
+  const extraRadius = 0.016;
+  const spans: THREE.Vector3[][] = [];
+
+  rig.lHandMount.getWorldPosition(_pbdL);
+  rig.rHandMount.getWorldPosition(_pbdR);
+
+  const sampleSpan = (a: THREE.Vector3, b: THREE.Vector3, count: number, bulge?: THREE.Vector3) => {
+    const arr: THREE.Vector3[] = [];
+    for (let i = 0; i < count; i++) {
+      const u = i / (count - 1);
+      const p = new THREE.Vector3().lerpVectors(a, b, u);
+      if (bulge) {
+        p.addScaledVector(bulge, Math.sin(u * Math.PI));
+      }
+      arr.push(p);
+    }
+    return arr;
+  };
+
+  if (placement === 'hands_pullapart') {
+    const isPassThrough = ex.motionConfig.variant === 'pass_through';
+    rig.chest.getWorldPosition(_pbdCenter);
+    const shY = _pbdCenter.y + 0.17;
+    const shZ = _pbdCenter.z;
+    const handMidY = (_pbdL.y + _pbdR.y) * 0.5;
+    const handMidZ = (_pbdL.z + _pbdR.z) * 0.5;
+
+    // Directional outward bias: in front (+Z), overhead (+Y), or behind (-Z)
+    const dirY = handMidY - (shY + 0.06);
+    const dirZ = handMidZ - shZ;
+    const basePref = new THREE.Vector3(0, isPassThrough ? dirY : 0.25, isPassThrough ? dirZ : 1.0);
+    if (basePref.lengthSq() < 1e-4) basePref.set(0, 1, 0);
+    basePref.normalize();
+
+    const pts = sampleSpan(_pbdL, _pbdR, 17);
+    spans.push(
+      solvePolylinePBD(pts, colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.copy(basePref);
+      })
+    );
+  } else if (placement === 'behind_back') {
+    rig.backBandAnchor.getWorldPosition(_pbdBack);
+    rig.chest.getWorldPosition(_pbdCenter);
+    const w1 = new THREE.Vector3(0.195, 0.11, 0.04);
+    const w2 = new THREE.Vector3(0.185, 0.11, -0.09);
+    const wBack = new THREE.Vector3(0, 0.11, -0.155);
+    const w3 = new THREE.Vector3(-0.185, 0.11, -0.09);
+    const w4 = new THREE.Vector3(-0.195, 0.11, 0.04);
+    rig.chest.localToWorld(w1);
+    rig.chest.localToWorld(w2);
+    rig.chest.localToWorld(wBack);
+    rig.chest.localToWorld(w3);
+    rig.chest.localToWorld(w4);
+
+    const curve = new THREE.CatmullRomCurve3([
+      _pbdL.clone(),
+      w1,
+      w2,
+      wBack,
+      w3,
+      w4,
+      _pbdR.clone(),
+    ]);
+    const pts = curve.getPoints(16);
+    spans.push(
+      solvePolylinePBD(pts, colliders, extraRadius, false, (pt, _i, _n, out) => {
+        out.subVectors(pt, _pbdCenter);
+        out.y *= 0.25;
+        if (out.lengthSq() < 1e-5) out.set(0, 0, -1);
+        out.normalize();
+      })
+    );
+  } else if (placement === 'thigh_loop') {
+    rig.lThighBandAnchor.getWorldPosition(_pbdL);
+    rig.rThighBandAnchor.getWorldPosition(_pbdR);
+    _pbdCenter.addVectors(_pbdL, _pbdR).multiplyScalar(0.5);
+    const thighRadius = 0.088;
+    const midPt = _pbdCenter.clone();
+    const outX = new THREE.Vector3().subVectors(_pbdL, _pbdR);
+    const halfSpan = Math.max(0.11, outX.length() * 0.5);
+    if (outX.lengthSq() < 1e-5) outX.set(1, 0, 0);
+    outX.normalize();
+
+    const upApprox = new THREE.Vector3(0, 1, 0);
+    const fwdAxis = new THREE.Vector3().crossVectors(outX, upApprox);
+    if (fwdAxis.lengthSq() < 1e-5) fwdAxis.set(0, 0, 1);
+    fwdAxis.normalize();
+
+    const pts: THREE.Vector3[] = [];
+    const segs = 16;
+    for (let i = 0; i <= segs; i++) {
+      const ang = (i / segs) * Math.PI * 2;
+      const rx = Math.cos(ang) * (halfSpan + thighRadius * 0.52);
+      const rz = Math.sin(ang) * thighRadius;
+      const pt = midPt.clone().addScaledVector(outX, rx).addScaledVector(fwdAxis, rz);
+      pts.push(pt);
+    }
+    spans.push(
+      solvePolylinePBD(pts, colliders, extraRadius, true, (pt, _i, _n, out) => {
+        out.subVectors(pt, midPt);
+        if (out.lengthSq() < 1e-5) out.set(0, 0, 1);
+        out.normalize();
+      })
+    );
+  } else if (placement === 'ankle_loop') {
+    rig.lAnkle.getWorldPosition(_pbdL);
+    rig.rAnkle.getWorldPosition(_pbdR);
+    const pts = sampleSpan(_pbdL, _pbdR, 9);
+    spans.push(
+      solvePolylinePBD(pts, colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.set(0, 0, -1);
+      })
+    );
+  } else if (placement === 'under_feet') {
+    rig.lFootSoleAnchor.getWorldPosition(_pbdFootL);
+    rig.rFootSoleAnchor.getWorldPosition(_pbdFootR);
+    const bias = new THREE.Vector3(0, 0.04, 0.08);
+    spans.push(
+      solvePolylinePBD(sampleSpan(_pbdL, _pbdFootL, 12, bias), colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.set(0, 0.2, 1).normalize();
+      }),
+      solvePolylinePBD(sampleSpan(_pbdFootL, _pbdFootR, 5), colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.set(0, 0.2, 1).normalize();
+      }),
+      solvePolylinePBD(sampleSpan(_pbdFootR, _pbdR, 12, bias), colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.set(0, 0.2, 1).normalize();
+      })
+    );
+  } else if (placement === 'single_foot_stretch') {
+    rig.lFootSoleAnchor.getWorldPosition(_pbdFootL);
+    spans.push(
+      solvePolylinePBD(sampleSpan(_pbdL, _pbdFootL, 12), colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.set(0.35, 0.9, 0.2).normalize();
+      }),
+      solvePolylinePBD(sampleSpan(_pbdFootL, _pbdR, 12), colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.set(-0.35, 0.9, 0.2).normalize();
+      })
+    );
+  } else if (placement === 'high_anchor') {
+    spans.push(
+      solvePolylinePBD(sampleSpan(_pbdL, anchors.highAnchorPos, 10), colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.set(0, 0.7, 0.7).normalize();
+      }),
+      solvePolylinePBD(sampleSpan(_pbdR, anchors.highAnchorPos, 10), colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.set(0, 0.7, 0.7).normalize();
+      })
+    );
+  } else if (placement === 'front_anchor') {
+    spans.push(
+      solvePolylinePBD(sampleSpan(_pbdL, anchors.frontAnchorPos, 10), colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.set(0, 0.1, 1).normalize();
+      }),
+      solvePolylinePBD(sampleSpan(_pbdR, anchors.frontAnchorPos, 10), colliders, extraRadius, false, (_pt, _i, _n, out) => {
+        out.set(0, 0.1, 1).normalize();
+      })
+    );
+  }
+
+  return spans;
+}
+
 /**
  * Applies anatomically pinned 3D motion poses across all 35 Çiğdem exercises.
  * Guarantee: every frame pins feet/knees/shoulders/hands onto floor/mat or valid joint paths.
@@ -656,7 +1025,7 @@ export function applyFemaleExercisePose(
 
       if (variant === 'goblet') {
         const chestY = _vShoulder.y - 0.1;
-        const chestZ = _vShoulder.z + 0.21;
+        const chestZ = _vShoulder.z + 0.23;
         _tLHand.set(0.045, chestY, chestZ);
         _tRHand.set(-0.045, chestY, chestZ);
         _pLElbow.set(0.24, chestY - 0.16, chestZ - 0.08);
@@ -664,20 +1033,21 @@ export function applyFemaleExercisePose(
         solveBothArms(rig, 'goblet_vertical', 'goblet_vertical');
         rig.dbLeft.position.set(-0.045, -0.015, 0);
       } else if (variant === 'front_rack') {
-        _tLHand.set(0.165, _vShoulder.y + 0.02, _vShoulder.z + 0.15);
-        _tRHand.set(-0.165, _vShoulder.y + 0.02, _vShoulder.z + 0.15);
-        _pLElbow.set(0.22, _vShoulder.y - 0.05, _vShoulder.z + 0.45);
-        _pRElbow.set(-0.22, _vShoulder.y - 0.05, _vShoulder.z + 0.45);
+        _tLHand.set(0.185, _vShoulder.y + 0.04, _vShoulder.z + 0.175);
+        _tRHand.set(-0.185, _vShoulder.y + 0.04, _vShoulder.z + 0.175);
+        _pLElbow.set(0.22, _vShoulder.y - 0.04, _vShoulder.z + 0.45);
+        _pRElbow.set(-0.22, _vShoulder.y - 0.04, _vShoulder.z + 0.45);
         solveBothArms(rig, 'neutral_z', 'neutral_z');
       } else if (variant === 'sumo') {
-        const handY = rig.pelvis.position.y - 0.26;
-        const handZ = _vShoulder.z + 0.14;
-        _tLHand.set(0.032, handY, handZ);
-        _tRHand.set(-0.032, handY, handZ);
-        _pLElbow.set(0.18, handY + 0.22, handZ - 0.18);
-        _pRElbow.set(-0.18, handY + 0.22, handZ - 0.18);
+        const handY = rig.pelvis.position.y - 0.24;
+        const handZ = _vShoulder.z + 0.255;
+        const halfGrip = activeDumbbellCount === 2 ? 0.085 : 0.032;
+        _tLHand.set(halfGrip, handY, handZ);
+        _tRHand.set(-halfGrip, handY, handZ);
+        _pLElbow.set(0.20, handY + 0.22, handZ - 0.18);
+        _pRElbow.set(-0.20, handY + 0.22, handZ - 0.18);
         solveBothArms(rig, 'goblet_vertical', 'goblet_vertical');
-        rig.dbLeft.position.set(-0.032, -0.015, 0);
+        rig.dbLeft.position.set(activeDumbbellCount === 2 ? 0 : -0.032, -0.015, 0);
       } else {
         // band_pulse counterbalance clasp
         _tLHand.set(0.06, _vShoulder.y - 0.06, _vShoulder.z + 0.32);
@@ -794,20 +1164,20 @@ export function applyFemaleExercisePose(
       rig.rArm.getWorldPosition(_vShoulderR);
 
       if (isBand) {
-        // Band Good Morning: hands anchored high near front of shoulders holding band
-        _tLHand.set(_vShoulder.x - 0.02, _vShoulder.y - 0.04, _vShoulder.z + 0.11);
-        _tRHand.set(_vShoulderR.x + 0.02, _vShoulderR.y - 0.04, _vShoulderR.z + 0.11);
+        // Band Good Morning: hands anchored cleanly in front of shoulders holding band
+        _tLHand.set(_vShoulder.x + 0.01, _vShoulder.y + 0.01, _vShoulder.z + 0.165);
+        _tRHand.set(_vShoulderR.x - 0.01, _vShoulderR.y + 0.01, _vShoulderR.z + 0.165);
         _pLElbow.set(0.28, _vShoulder.y - 0.25, _vShoulder.z - 0.25);
         _pRElbow.set(-0.28, _vShoulderR.y - 0.25, _vShoulderR.z - 0.25);
         solveBothArms(rig, 'neutral_z', 'neutral_z');
       } else {
-        // Dumbbells glide vertically close in front of shins
-        const barZ = 0.08 + hinge * 0.08;
-        const barY = _vShoulder.y - 0.445;
-        _tLHand.set(0.11, barY, barZ);
-        _tRHand.set(-0.11, barY, barZ);
-        _pLElbow.set(0.16, _vShoulder.y - 0.2, _vShoulder.z - 0.3);
-        _pRElbow.set(-0.16, _vShoulderR.y - 0.2, _vShoulderR.z - 0.3);
+        // Dumbbells glide vertically cleanly in front of thighs/shins (clear of pelvis)
+        const barZ = 0.20 + hinge * 0.02;
+        const barY = _vShoulder.y - 0.43;
+        _tLHand.set(0.115, barY, barZ);
+        _tRHand.set(-0.115, barY, barZ);
+        _pLElbow.set(0.16, _vShoulder.y - 0.2, _vShoulder.z - 0.28);
+        _pRElbow.set(-0.16, _vShoulderR.y - 0.2, _vShoulderR.z - 0.28);
         solveBothArms(rig, 'pronated_x', 'pronated_x');
       }
       break;
@@ -858,13 +1228,15 @@ export function applyFemaleExercisePose(
         _pRKnee.set(-0.22, 1.0, 0.05);
         solveBothLegs(rig, _vUp, _vFwd, _vUp, _vFwd);
 
-        // Hands rest on lap holding 1x 4kg dumbbell over hip crease
-        _tLHand.set(0.095, hipY + 0.125, hipZ + 0.02);
-        _tRHand.set(-0.095, hipY + 0.125, hipZ + 0.02);
-        _pLElbow.set(0.25, 0.06, -0.18);
-        _pRElbow.set(-0.25, 0.06, -0.18);
+        // Hands hold dumbbell(s) cleanly perpendicular to pelvis crest (0.215m normal, 0.06m toward navel)
+        const bridgeHandY = hipY + Math.cos(theta) * 0.215 - Math.sin(theta) * 0.06;
+        const bridgeHandZ = hipZ - Math.sin(theta) * 0.215 - Math.cos(theta) * 0.06;
+        _tLHand.set(0.105, bridgeHandY, bridgeHandZ);
+        _tRHand.set(-0.105, bridgeHandY, bridgeHandZ);
+        _pLElbow.set(0.26, 0.065, -0.18);
+        _pRElbow.set(-0.26, 0.065, -0.18);
         solveBothArms(rig, 'pronated_x', 'pronated_x');
-        rig.dbLeft.position.set(-0.095, -0.015, 0);
+        rig.dbLeft.position.set(activeDumbbellCount === 2 ? 0 : -0.105, -0.015, 0);
       }
       break;
     }
@@ -1217,13 +1589,13 @@ export function applyFemaleExercisePose(
       rig.chest.updateMatrixWorld(true);
       rig.lArm.getWorldPosition(_vShoulder);
 
-      const handY = _vShoulder.y + 0.16 + ext * 0.31;
-      const handZ = _vShoulder.z - 0.14 + ext * 0.08;
+      const handY = _vShoulder.y + 0.22 + ext * 0.26;
+      const handZ = _vShoulder.z - 0.20 + ext * 0.05;
       _tLHand.set(0.052, handY, handZ);
       _tRHand.set(-0.052, handY, handZ);
       // Elbows stay tucked high beside temples pointing UP and slightly FORWARD
-      _pLElbow.set(0.14, _vShoulder.y + 0.24, _vShoulder.z + 0.22);
-      _pRElbow.set(-0.14, _vShoulder.y + 0.24, _vShoulder.z + 0.22);
+      _pLElbow.set(0.14, _vShoulder.y + 0.26, _vShoulder.z + 0.22);
+      _pRElbow.set(-0.14, _vShoulder.y + 0.26, _vShoulder.z + 0.22);
       solveBothArms(rig, 'goblet_vertical', 'goblet_vertical');
       rig.dbLeft.position.set(-0.052, -0.015, 0);
       break;
@@ -1292,7 +1664,18 @@ export function applyFemaleExercisePose(
     case 'band_upper_pull': {
       const pull = p;
       if (variant === 'pass_through') {
+        const ptT = ((t % 1) + 1) % 1;
+        const u =
+          ptT < 0.16
+            ? easeInOut(ptT / 0.16) * 0.22
+            : ptT < 0.46
+              ? 0.22 + easeInOut((ptT - 0.16) / 0.30) * 0.78
+              : ptT < 0.64
+                ? 1.0
+                : 1.0 - easeInOut((ptT - 0.64) / 0.36);
+
         rig.pelvis.position.set(0, 0.885, 0);
+        rig.chest.rotation.set(-Math.sin(clamp(u, 0, 1) * Math.PI) * 0.04, 0, 0);
         _tLAnkle.set(0.12, ANKLE_GROUND_Y, 0);
         _tRAnkle.set(-0.12, ANKLE_GROUND_Y, 0);
         _pLKnee.set(0.12, 0.44, 0.9);
@@ -1302,19 +1685,23 @@ export function applyFemaleExercisePose(
         rig.chest.updateMatrixWorld(true);
         rig.lArm.getWorldPosition(_vShoulder);
 
-        const arc = pull * Math.PI * 0.88; // from front waist (0) -> overhead -> behind shoulders
-        const radius = 0.44;
-        const handY = _vShoulder.y - Math.cos(arc) * radius;
-        const handZ = _vShoulder.z + Math.sin(arc - Math.PI / 2) * -radius;
-        _tLHand.set(0.37, handY, handZ);
-        _tRHand.set(-0.37, handY, handZ);
-        _pLElbow.set(0.45, handY, handZ - 0.25);
-        _pRElbow.set(-0.45, handY, handZ - 0.25);
+        // True straight-arm spherical circle (R_arm = 0.463m centered at shoulder)
+        const phi = THREE.MathUtils.lerp(-0.92, Math.PI + 0.62, u);
+        const dx = 0.22 - 0.045 * Math.sin(clamp(u, 0, 1) * Math.PI);
+        const R_yz = Math.sqrt(Math.max(0.04, 0.463 * 0.463 - dx * dx));
+        const handX = _vShoulder.x + dx;
+        const handY = _vShoulder.y + Math.sin(phi) * R_yz;
+        const handZ = _vShoulder.z + Math.cos(phi) * R_yz;
+
+        _tLHand.set(handX, handY, handZ);
+        _tRHand.set(-handX, handY, handZ);
+        _pLElbow.set(handX + 0.25, handY - 0.04, handZ - 0.06);
+        _pRElbow.set(-(handX + 0.25), handY - 0.04, handZ - 0.06);
         solveBothArms(rig, 'pronated_x', 'pronated_x');
       } else if (variant === 'lat_pulldown') {
-        rig.pelvis.position.set(0, 0.79, -0.06);
-        rig.pelvis.rotation.set(0.24, 0, 0);
-        rig.head.rotation.set(-0.22, 0, 0);
+        rig.pelvis.position.set(0, 0.875, 0);
+        rig.pelvis.rotation.set(0.03, 0, 0);
+        rig.head.rotation.set(-0.02, 0, 0);
 
         _tLAnkle.set(0.14, ANKLE_GROUND_Y, 0.02);
         _tRAnkle.set(-0.14, ANKLE_GROUND_Y, 0.02);
@@ -1325,10 +1712,13 @@ export function applyFemaleExercisePose(
         rig.chest.updateMatrixWorld(true);
         rig.lArm.getWorldPosition(_vShoulder);
 
-        _tLHand.set(0.24 + pull * 0.04, _vShoulder.y + 0.41 - pull * 0.4, _vShoulder.z + 0.14);
-        _tRHand.set(-(0.24 + pull * 0.04), _vShoulder.y + 0.41 - pull * 0.4, _vShoulder.z + 0.14);
-        _pLElbow.set(0.36 + pull * 0.08, _vShoulder.y + 0.1 - pull * 0.24, _vShoulder.z - 0.12);
-        _pRElbow.set(-(0.36 + pull * 0.08), _vShoulder.y + 0.1 - pull * 0.24, _vShoulder.z - 0.12);
+        const handX = 0.25 + pull * 0.06;
+        const handY = _vShoulder.y + 0.40 - pull * 0.36;
+        const handZ = _vShoulder.z + 0.08 + Math.sin(pull * Math.PI * 0.72) * 0.16;
+        _tLHand.set(handX, handY, handZ);
+        _tRHand.set(-handX, handY, handZ);
+        _pLElbow.set(0.36 + pull * 0.08, _vShoulder.y + 0.1 - pull * 0.24, _vShoulder.z - 0.08);
+        _pRElbow.set(-(0.36 + pull * 0.08), _vShoulder.y + 0.1 - pull * 0.24, _vShoulder.z - 0.08);
         solveBothArms(rig, 'pronated_x', 'pronated_x');
       } else {
         // face_pull toward front anchor (0, 1.36, 0.68)
@@ -1394,13 +1784,13 @@ export function applyFemaleExercisePose(
 
         rig.chest.updateMatrixWorld(true);
         const orbit = t * Math.PI * 2;
-        const cx = Math.sin(orbit) * 0.20;
-        const cz = Math.cos(orbit) * 0.21;
-        const cy = 1.44 + (1 - Math.cos(orbit)) * 0.04;
+        const cx = Math.sin(orbit) * 0.25;
+        const cz = Math.cos(orbit) * 0.26 - 0.02;
+        const cy = 1.50 + (1 - Math.cos(orbit)) * 0.04;
         _tLHand.set(cx + 0.048, cy, cz);
         _tRHand.set(cx - 0.048, cy, cz);
-        _pLElbow.set(cx + 0.34, cy - 0.04, cz - 0.05);
-        _pRElbow.set(cx - 0.34, cy - 0.04, cz - 0.05);
+        _pLElbow.set(cx + 0.36, cy - 0.04, cz - 0.05);
+        _pRElbow.set(cx - 0.36, cy - 0.04, cz - 0.05);
         solveBothArms(rig, 'pronated_x', 'pronated_x');
         rig.dbLeft.position.set(-0.048, -0.015, 0);
       } else if (variant === 'suitcase_march') {
@@ -1424,26 +1814,32 @@ export function applyFemaleExercisePose(
         _pRElbow.set(-0.25, _vShoulder.y - 0.2, -0.25);
         solveBothArms(rig, 'neutral_z', 'neutral_z');
       } else {
-        // woodchop / pallof press: athletic quarter squat pressing band forward from sternum
-        const press = p;
-        rig.pelvis.position.set(0, 0.81, -0.04);
-        rig.pelvis.rotation.set(0.14, 0, 0);
-        rig.head.rotation.set(-0.14, 0, 0);
+        // woodchop: athletic stance rotating diagonally from low right hip to high left shoulder
+        const chop = p;
+        const yaw = THREE.MathUtils.lerp(-0.24, 0.24, chop);
+        rig.pelvis.position.set(0, 0.835, -0.02);
+        rig.pelvis.rotation.set(0.12, 0, 0);
+        rig.waist.rotation.set(0, yaw, 0);
+        rig.chest.rotation.set(0, yaw * 0.5, 0);
+        rig.head.rotation.set(-0.10, -yaw * 0.7, 0);
 
-        _tLAnkle.set(0.15, ANKLE_GROUND_Y, 0.02);
-        _tRAnkle.set(-0.15, ANKLE_GROUND_Y, 0.02);
-        _pLKnee.set(0.18, 0.44, 0.9);
-        _pRKnee.set(-0.18, 0.44, 0.9);
+        _tLAnkle.set(0.16, ANKLE_GROUND_Y, 0.02);
+        _tRAnkle.set(-0.16, ANKLE_GROUND_Y, 0.02);
+        _pLKnee.set(0.19, 0.44, 0.9);
+        _pRKnee.set(-0.19, 0.44, 0.9);
         solveBothLegs(rig);
 
         rig.chest.updateMatrixWorld(true);
         rig.lArm.getWorldPosition(_vShoulder);
-        const reachZ = _vShoulder.z + 0.16 + press * 0.28;
-        _tLHand.set(0.05, _vShoulder.y - 0.12, reachZ);
-        _tRHand.set(-0.05, _vShoulder.y - 0.12, reachZ);
-        _pLElbow.set(0.26, _vShoulder.y - 0.22, _vShoulder.z - 0.05);
-        _pRElbow.set(-0.26, _vShoulder.y - 0.22, _vShoulder.z - 0.05);
-        solveBothArms(rig, 'neutral_z', 'neutral_z');
+        const cx = THREE.MathUtils.lerp(-0.20, 0.22, chop);
+        const cy = THREE.MathUtils.lerp(0.92, _vShoulder.y + 0.16, chop);
+        const cz = Math.max(0.25, _vShoulder.z + 0.27);
+        _tLHand.set(cx + 0.05, cy, cz);
+        _tRHand.set(cx - 0.05, cy, cz);
+        _pLElbow.set(cx + 0.26, cy - 0.14, cz - 0.14);
+        _pRElbow.set(cx - 0.26, cy - 0.14, cz - 0.14);
+        solveBothArms(rig, 'pronated_x', 'pronated_x', yaw);
+        rig.dbLeft.position.set(-0.05, -0.015, 0);
       }
       break;
     }

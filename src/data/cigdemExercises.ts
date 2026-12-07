@@ -57,10 +57,10 @@ export const CIGDEM_EXERCISES: CigdemExercise[] = [
       cycleSeconds: 4.2,
     },
     phases: [
-      { name: 'Geniş Kavrama', cue: '5 bandı omuz genişliğinden açık tut, dirsekler uzun.', breathing: 'Derin nefes al', startT: 0, endT: 0.25 },
-      { name: 'Baş Üstü Geçiş', cue: 'Bantı hafifçe dışa gererek başın üzerinden geçir.', breathing: 'Nefes almaya devam', startT: 0.25, endT: 0.55 },
-      { name: 'Arka Açılış', cue: 'Kürek kemiklerini sıkarak bandı kalça arkasına indir.', breathing: 'Nefes ver', startT: 0.55, endT: 0.8 },
-      { name: 'Öne Dönüş', cue: 'Belini çukurlaştırmadan kontrollü başlangıca dön.', breathing: 'Nefes al', startT: 0.8, endT: 1 },
+      { name: 'Geniş Kavrama', cue: '5 bandı omuz genişliğinden açık tut, dirsekler düz.', breathing: 'Derin nefes al', startT: 0, endT: 0.16 },
+      { name: 'Baş Üstü Geçiş', cue: 'Kolları bükmeden bandı başının tepe noktasından arkaya geçir.', breathing: 'Nefes almaya devam', startT: 0.16, endT: 0.44 },
+      { name: 'Arka Açılış', cue: 'Kollar uzun, kürek kemiklerini sıkarak bandı kalça arkasına indir.', breathing: 'Nefes ver', startT: 0.44, endT: 0.66 },
+      { name: 'Baş Üstünden Öne Dönüş', cue: 'Aynı dairesel yaydan baş üstünü aşarak başlangıca dön.', breathing: 'Nefes al', startT: 0.66, endT: 1 },
     ],
     stepsTr: [
       'Ayakları kalça genişliğinde aç, karnını hafifçe içeri topla.',

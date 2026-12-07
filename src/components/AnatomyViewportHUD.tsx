@@ -1,5 +1,5 @@
-import React from 'react';
-import { Eye, RotateCw, Bone, Layers, X } from 'lucide-react';
+import React, { useState } from 'react';
+import { Eye, RotateCw, Bone, Layers, X, SlidersHorizontal } from 'lucide-react';
 import {
   AnatomyStructureRecord,
   CameraPresetId,
@@ -43,6 +43,8 @@ export const AnatomyViewportHUD: React.FC<AnatomyViewportHUDProps> = ({
   selectedMuscle,
   onClearSelectedMuscle,
 }) => {
+  const [layersOpen, setLayersOpen] = useState(false);
+
   const selectedGroup = selectedMuscle?.groupId
     ? MUSCLE_GROUP_MAP[selectedMuscle.groupId]
     : null;
@@ -54,7 +56,7 @@ export const AnatomyViewportHUD: React.FC<AnatomyViewportHUDProps> = ({
         <div className="absolute inset-0 z-20 flex flex-col items-center justify-center bg-[#0c0a14]/85 backdrop-blur-sm gap-3">
           <div className="w-10 h-10 rounded-full border-2 border-rose-500/30 border-t-rose-400 animate-spin" />
           <div className="text-xs font-semibold text-rose-100">
-            3B Kadın Anatomisi (177 Kas + İskelet + Silüet) Yükleniyor...
+            3B Kadın Anatomisi (177 Kas + İskelet) Yükleniyor...
           </div>
         </div>
       )}
@@ -67,97 +69,137 @@ export const AnatomyViewportHUD: React.FC<AnatomyViewportHUDProps> = ({
         </div>
       )}
 
-      {/* Top HUD Bar */}
-      <div className="pointer-events-none absolute top-3 left-3 right-3 z-10 flex flex-wrap items-start justify-between gap-2">
-        {/* Title & Active Exercise Badge */}
-        <div className="pointer-events-auto rounded-2xl bg-[#130f22]/85 backdrop-blur-md border border-white/10 px-3 py-2 max-w-xs sm:max-w-sm shadow-lg">
+      {/* Clean Minimal Top HUD Bar */}
+      <div className="pointer-events-none absolute top-3 left-2.5 right-2.5 z-10 flex flex-wrap items-start justify-between gap-2">
+        {/* Active Exercise Title */}
+        <div className="pointer-events-auto rounded-xl bg-[#130f22]/88 backdrop-blur-md border border-white/10 px-2.5 py-1.5 min-w-0 flex-1 max-w-[52%] sm:max-w-xs shadow-lg">
           <div className="flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-rose-300">
-            <Layers className="w-3 h-3" />
-            <span>3B Kadın Anatomisi — Nereyi Çalıştırıyor?</span>
+            <Layers className="w-3 h-3 shrink-0" />
+            <span className="truncate">Çalışan Kaslar</span>
           </div>
           <div className="text-xs font-bold text-white mt-0.5 truncate">
             {activeExercise.nameTr}
           </div>
-          {/* View mode pills */}
-          <div className="flex items-center gap-1 mt-1.5">
-            {[
-              { id: 'exercise_heatmap', label: 'Bu Hareket' },
-              { id: 'program_coverage', label: 'Günlük Kapsam' },
-              { id: 'muscle_explorer', label: 'Kas Keşfi' },
-            ].map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                onClick={() => onChangeViewMode(m.id as AnatomyViewMode)}
-                className={`px-2 py-0.5 rounded-lg text-[10px] font-semibold transition ${
-                  viewMode === m.id
-                    ? 'bg-rose-500/30 text-rose-100 border border-rose-400/50'
-                    : 'bg-white/5 text-slate-400 hover:text-white'
-                }`}
-              >
-                {m.label}
-              </button>
-            ))}
-          </div>
         </div>
 
-        {/* Camera Presets & Layers */}
-        <div className="pointer-events-auto flex flex-col items-end gap-1.5">
-          <div className="flex items-center gap-1 rounded-xl bg-[#130f22]/85 backdrop-blur-md border border-white/10 p-1 shadow-lg">
-            {[
-              { id: 'anterior', label: 'Ön' },
-              { id: 'posterior', label: 'Arka' },
-              { id: 'upper_front', label: 'Üst' },
-              { id: 'lower_front', label: 'Alt' },
-            ].map((cam) => (
-              <button
-                key={cam.id}
-                type="button"
-                onClick={() => onCameraPreset(cam.id as CameraPresetId)}
-                className="px-2 py-1 rounded-lg text-[10px] font-semibold text-slate-300 hover:text-white hover:bg-white/10 transition"
-              >
-                {cam.label}
-              </button>
-            ))}
+        {/* Simple Ön / Arka + Collapsible Katmanlar Toggle */}
+        <div className="pointer-events-auto shrink-0 flex flex-col items-end gap-1.5">
+          <div className="flex items-center gap-1 rounded-xl bg-[#130f22]/88 backdrop-blur-md border border-white/10 p-1 shadow-lg">
             <button
               type="button"
-              onClick={onToggleSkeleton}
-              className={`p-1.5 rounded-lg transition ${
-                skeletonVisible ? 'bg-amber-500/25 text-amber-200' : 'text-slate-400 hover:text-white'
-              }`}
-              title="İskelet Katmanını Aç/Kapat"
+              onClick={() => onCameraPreset('anterior')}
+              className="px-2 py-1 rounded-lg text-[10px] font-semibold text-slate-200 hover:text-white hover:bg-white/10 transition"
             >
-              <Bone className="w-3.5 h-3.5" />
+              Ön
             </button>
             <button
               type="button"
-              onClick={onToggleAutoRotate}
-              className={`p-1.5 rounded-lg transition ${
-                autoRotate ? 'bg-teal-500/25 text-teal-200' : 'text-slate-400 hover:text-white'
-              }`}
-              title="360° Döndür"
+              onClick={() => onCameraPreset('posterior')}
+              className="px-2 py-1 rounded-lg text-[10px] font-semibold text-slate-200 hover:text-white hover:bg-white/10 transition"
             >
-              <RotateCw className="w-3.5 h-3.5" />
+              Arka
+            </button>
+            <button
+              type="button"
+              onClick={() => setLayersOpen((v) => !v)}
+              className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold transition ${
+                layersOpen
+                  ? 'bg-rose-500/30 text-white border border-rose-400/50'
+                  : 'text-slate-300 hover:text-white hover:bg-white/10'
+              }`}
+              title="Görünüm, Silüet ve İskelet Katmanları"
+            >
+              <SlidersHorizontal className="w-3 h-3" />
+              <span className="hidden sm:inline">Katmanlar</span>
+              <span className="sm:hidden">Katman</span>
             </button>
           </div>
 
-          {/* Skin Silhouette Opacity Slider */}
-          <div className="flex items-center gap-2 rounded-xl bg-[#130f22]/85 backdrop-blur-md border border-white/10 px-2.5 py-1.5 shadow-lg">
-            <Eye className="w-3.5 h-3.5 text-rose-300 shrink-0" />
-            <span className="text-[10px] font-medium text-slate-300 whitespace-nowrap">
-              Silüet
-            </span>
-            <input
-              type="range"
-              min={0}
-              max={0.85}
-              step={0.02}
-              value={skinOpacity}
-              onChange={(e) => onChangeSkinOpacity(parseFloat(e.target.value))}
-              className="w-20 accent-rose-500 h-1 cursor-pointer"
-              aria-label="Kadın silüeti şeffaflığı"
-            />
-          </div>
+          {layersOpen && (
+            <div className="w-60 rounded-2xl bg-[#161029]/95 backdrop-blur-xl border border-white/15 p-3 shadow-2xl space-y-2.5">
+              {/* View Modes */}
+              <div className="grid grid-cols-3 gap-1">
+                {[
+                  { id: 'exercise_heatmap', label: 'Hareket' },
+                  { id: 'program_coverage', label: 'Program' },
+                  { id: 'muscle_explorer', label: 'Keşif' },
+                ].map((m) => (
+                  <button
+                    key={m.id}
+                    type="button"
+                    onClick={() => onChangeViewMode(m.id as AnatomyViewMode)}
+                    className={`py-1 rounded-lg text-[10px] font-semibold transition ${
+                      viewMode === m.id
+                        ? 'bg-rose-500/30 text-rose-100 border border-rose-400/50'
+                        : 'bg-white/5 text-slate-400 hover:text-white'
+                    }`}
+                  >
+                    {m.label}
+                  </button>
+                ))}
+              </div>
+
+              {/* Camera presets + skeleton + autorotate */}
+              <div className="flex items-center justify-between gap-1">
+                <button
+                  type="button"
+                  onClick={() => onCameraPreset('upper_front')}
+                  className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[10px] font-semibold text-slate-300"
+                >
+                  Üst
+                </button>
+                <button
+                  type="button"
+                  onClick={() => onCameraPreset('lower_front')}
+                  className="px-2 py-1 rounded-lg bg-white/5 hover:bg-white/10 text-[10px] font-semibold text-slate-300"
+                >
+                  Alt
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleSkeleton}
+                  className={`inline-flex items-center gap-1 px-2 py-1 rounded-lg text-[10px] font-semibold transition ${
+                    skeletonVisible
+                      ? 'bg-amber-500/25 text-amber-200 border border-amber-400/40'
+                      : 'bg-white/5 text-slate-400 hover:text-white'
+                  }`}
+                >
+                  <Bone className="w-3 h-3" />
+                  <span>İskelet</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onToggleAutoRotate}
+                  className={`p-1.5 rounded-lg transition ${
+                    autoRotate
+                      ? 'bg-teal-500/25 text-teal-200 border border-teal-400/40'
+                      : 'bg-white/5 text-slate-400 hover:text-white'
+                  }`}
+                  title="360° Döndür"
+                >
+                  <RotateCw className="w-3 h-3" />
+                </button>
+              </div>
+
+              {/* Skin Silhouette Opacity Slider */}
+              <div className="flex items-center gap-2 pt-1 border-t border-white/10">
+                <Eye className="w-3.5 h-3.5 text-rose-300 shrink-0" />
+                <span className="text-[10px] font-medium text-slate-300 whitespace-nowrap">
+                  Silüet
+                </span>
+                <input
+                  type="range"
+                  min={0}
+                  max={0.85}
+                  step={0.02}
+                  value={skinOpacity}
+                  onChange={(e) => onChangeSkinOpacity(parseFloat(e.target.value))}
+                  className="flex-1 accent-rose-500 h-1 cursor-pointer"
+                  aria-label="Kadın silüeti şeffaflığı"
+                />
+              </div>
+            </div>
+          )}
         </div>
       </div>
 
@@ -179,12 +221,12 @@ export const AnatomyViewportHUD: React.FC<AnatomyViewportHUDProps> = ({
         </div>
       )}
 
-      {/* Bottom Legend + Selected Muscle Info Card */}
+      {/* Compact Bottom Legend + Selected Muscle Info Card */}
       <div className="pointer-events-none absolute bottom-3 left-3 right-3 z-10 flex flex-wrap items-end justify-between gap-2">
         <div className="pointer-events-auto flex flex-wrap items-center gap-2.5 rounded-xl bg-[#130f22]/85 backdrop-blur-md border border-white/10 px-3 py-1.5 text-[10px]">
           <span className="inline-flex items-center gap-1.5 text-rose-200 font-semibold">
             <span className="w-2.5 h-2.5 rounded-full bg-rose-500 shadow shadow-rose-500/60" />
-            Birincil Hedef
+            Birincil
           </span>
           <span className="inline-flex items-center gap-1.5 text-amber-200 font-semibold">
             <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
@@ -192,7 +234,7 @@ export const AnatomyViewportHUD: React.FC<AnatomyViewportHUDProps> = ({
           </span>
           <span className="inline-flex items-center gap-1.5 text-teal-200 font-semibold">
             <span className="w-2.5 h-2.5 rounded-full bg-teal-400" />
-            Dengeleyici
+            Destek
           </span>
         </div>
 
